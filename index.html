@@ -1326,10 +1326,46 @@
   }
 
   // Декодирование QR с изображения с многоступенчатым улучшением контраста (против бликов ламинации)
+  function decodeQrFromCrops(img) {
+    // Retry on a few plausible label positions, with a white QR quiet zone.
+    const sw = Math.round(img.width * .54);
+    const sh = Math.round(img.height * .40);
+    if (sw < 21 || sh < 21 || typeof jsQR !== 'function') return null;
+    const sx = Math.round(img.width * .24);
+    const scale = Math.min(1, 800 / Math.max(sw, sh));
+    const w = Math.round(sw * scale), h = Math.round(sh * scale);
+    const pad = Math.max(12, Math.round(Math.min(w, h) * .043));
+    const canvas = document.createElement('canvas');
+    canvas.width = w + pad * 2;
+    canvas.height = h + pad * 2;
+    const ctx = canvas.getContext('2d');
+    for (const top of [.40, .30, .20]) {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, sx, Math.round(img.height * top), sw, sh, pad, pad, w, h);
+      const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const gray = new Uint8Array(rgba.length / 4);
+      for (let i = 0, j = 0; i < rgba.length; i += 4, j++) {
+        gray[j] = (19595 * rgba[i] + 38470 * rgba[i+1] + 7471 * rgba[i+2] + 32768) >> 16;
+      }
+      for (const threshold of [96, 100]) {
+        for (let i = 0, j = 0; i < rgba.length; i += 4, j++) {
+          rgba[i] = rgba[i+1] = rgba[i+2] = gray[j] < threshold ? 0 : 255;
+        }
+        const code = jsQR(rgba, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+        if (code?.data) return code.data;
+      }
+    }
+    return null;
+  }
+
   function decodeQrFromFile(file, callback) {
+    if (typeof jsQR !== 'function') { callback(null); return; }
     const reader = new FileReader();
+    reader.onerror = () => callback(null);
     reader.onload = function(ev) {
       const img = new Image();
+      img.onerror = () => callback(null);
       img.onload = function() {
         const scales = [1000, 1400, 700];
         for (let maxDim of scales) {
@@ -1366,7 +1402,7 @@
             return;
           }
         }
-        callback(null);
+        callback(decodeQrFromCrops(img));
       };
       img.src = ev.target.result;
     };
