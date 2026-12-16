@@ -862,16 +862,6 @@
     document.getElementById('modalGate').textContent = '';
   }
 
-  const signInStateKey = 'shift-directory-pending-v1';
-  function readSignInState() {
-    try {
-      const x = JSON.parse(sessionStorage.getItem(signInStateKey));
-      if (x && /^[a-f0-9]{32}$/.test(x.challenge) && /^[a-f0-9]{64}$/.test(x.device) &&
-          Number.isFinite(x.until) && x.until > Date.now()) return x;
-    } catch {}
-    return null;
-  }
-  function clearSignInState() { try { sessionStorage.removeItem(signInStateKey); } catch {} }
   let useBrowserAuth = false;
   const sessionKey = 'shift-directory-device-v1';
   const session = () => { try { return localStorage.getItem(sessionKey) || ''; } catch { return ''; } };
@@ -898,67 +888,31 @@
     }
   }
 
-  async function browserSignIn(invite, saved) {
-    const pane = document.getElementById('access-denied');
-    const info = document.getElementById('denied-user-id');
-    pane.classList.add('show','signin');
-    pane.querySelector('.denied-icon').textContent = '🔐';
-    pane.querySelector('h2').textContent = 'Первый вход в ДМД-3';
-    pane.querySelector('p').textContent = 'Откройте бота. Если увидите «Запустить» или «Start», нажмите. Когда бот подтвердит вход, вернитесь на эту вкладку.';
-    info.textContent = 'Готовим безопасный вход…';
-    const device = saved?.device || encHex(crypto.getRandomValues(new Uint8Array(32)));
-    const result = saved || await call('/api/browser/challenge',{invite,device});
-    if (!/^[a-f0-9]{32}$/.test(result.challenge)) throw new Error('invalid challenge');
-    const until = saved?.until || Date.now() + 5 * 60 * 1000;
-    try { sessionStorage.setItem(signInStateKey,JSON.stringify({challenge:result.challenge,device,until})); } catch {}
-    info.textContent = 'Код для сверки: ' + result.challenge.slice(-6).toUpperCase();
-    const jump = document.createElement('a');
-    jump.textContent = 'Открыть Telegram';
-    jump.href = 'https://t.me/DMD3wbbot?start=web_' + result.challenge;
-    jump.className = 'signin-action';
-    jump.rel = 'noreferrer';
-    const check = document.createElement('button');
-    check.type = 'button';
-    check.textContent = 'Проверить подтверждение';
-    check.className = 'signin-action secondary';
-    const hint = document.createElement('div');
-    hint.className = 'signin-status';
-    hint.setAttribute('role','status');
-    hint.textContent = 'Ждём подтверждения. Код вводить не нужно.';
-    info.after(jump,check,hint);
-    const key = result.challenge + '.' + device;
-    let wake = () => {};
-    function onReturn() { if (document.visibilityState === 'visible') wake(); }
-    check.onclick = () => { hint.textContent = 'Проверяем подтверждение…'; wake(); };
-    window.addEventListener('focus',onReturn);
-    document.addEventListener('visibilitychange',onReturn);
+  async function openPersonalLink(invite) {
+    const gate = document.getElementById('access-denied');
+    gate.classList.add('show','signin');
+    gate.querySelector('.denied-icon').textContent = '🔐';
+    gate.querySelector('h2').textContent = 'Открываем справочник';
+    gate.querySelector('p').textContent = 'Проверяем вашу личную ссылку.';
+    document.getElementById('denied-user-id').textContent = 'Подождите немного…';
+    // Save the device secret before redeeming, so reloading cannot lose the binding.
+    let device;
     try {
-      while (Date.now() < until) {
-        try {
-          const status = await call('/api/browser/status',{browserKey:key});
-          if (status.approved) {
-            browserKey = key;
-            try { localStorage.setItem(sessionKey,key); } catch {}
-            pane.classList.remove('show','signin');
-            return;
-          }
-          hint.textContent = 'Ждём подтверждения. Код вводить не нужно.';
-        } catch(e) {
-          if (['401','403'].includes(e.message)) throw e;
-          hint.textContent = 'Не удалось проверить. Проверим ещё раз.';
-        }
-        await new Promise(resolve => {
-          const timer = setTimeout(resolve,3000);
-          wake = () => { clearTimeout(timer); resolve(); };
-        });
+      const slot = 'shift-directory-browser-device-v2';
+      device = localStorage.getItem(slot);
+      if (!/^[a-f0-9]{64}$/.test(device || '')) {
+        device = encHex(crypto.getRandomValues(new Uint8Array(32)));
+        localStorage.setItem(slot,device);
       }
-      throw new Error('expired');
-    } finally {
-      clearSignInState();
-      window.removeEventListener('focus',onReturn);
-      document.removeEventListener('visibilitychange',onReturn);
-      jump.remove(); check.remove(); hint.remove();
+      if (localStorage.getItem(slot)!==device) throw new Error('storage');
+    } catch { throw new Error('storage'); }
+    const result = await call('/api/browser/open',{invite,device});
+    if (!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(result.browserKey || '') || !result.browserKey.endsWith('.'+device)) {
+      throw new Error('invalid_session');
     }
+    browserKey = result.browserKey;
+    try { localStorage.setItem(sessionKey,browserKey); } catch {}
+    gate.classList.remove('show','signin');
   }
 
   function applyData(data) {
@@ -969,11 +923,9 @@
 
   async function startApp() {
     try {
-      const resume = pendingInvite ? null : readSignInState();
-      if (pendingInvite || resume) {
+      if (pendingInvite) {
         useBrowserAuth = true;
-        if (pendingInvite) clearSignInState();
-        await browserSignIn(pendingInvite,resume);
+        await openPersonalLink(pendingInvite);
       } else if (tgApp?.initData) { tgApp.ready(); tgApp.expand(); }
       else if (!browserKey) {
         deny('Откройте персональную ссылку от администратора или справочник в Telegram.');
@@ -984,7 +936,8 @@
       document.getElementById('app-wrapper').style.display = '';
       render();
     } catch (e) {
-      deny(e.message==='expired' ? 'Подтверждение истекло. Откройте персональную ссылку заново.' :
+      deny(e.message==='409' ? 'Эта ссылка уже открыта в другом браузере. Войдите там или попросите администратора выдать новую.' :
+        e.message==='storage' ? 'Откройте личную ссылку в обычной вкладке Safari или Chrome, чтобы браузер мог сохранить вход.' :
         ['401','403'].includes(e.message) ? 'Приглашение или доступ отозваны.' : 'Сервер недоступен. Попробуйте позже.');
     }
   }
