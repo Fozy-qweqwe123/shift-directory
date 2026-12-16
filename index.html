@@ -789,6 +789,84 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+
+    /* Алфавитная полоска А-Я справа */
+    .alpha-index {
+      position: fixed;
+      right: 2px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 4px 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      user-select: none;
+      touch-action: none;
+    }
+    body.dark .alpha-index {
+      background: rgba(27, 22, 41, 0.78);
+    }
+    .alpha-btn {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 800;
+      width: 18px;
+      height: 16px;
+      line-height: 16px;
+      text-align: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .alpha-btn:active { transform: scale(1.3); }
+
+    /* Режим одной рукой (поиск внизу над вкладками) */
+    body.one-hand {
+      padding-bottom: 142px;
+    }
+    body.one-hand .header {
+      padding-bottom: 10px;
+    }
+    body.one-hand .header-top {
+      margin-bottom: 0;
+    }
+    body.one-hand .search-box {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: calc(64px + env(safe-area-inset-bottom));
+      z-index: 42;
+      padding: 8px 14px;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+    }
+    body.one-hand .search-icon { left: 26px; }
+    body.one-hand .clear-btn { right: 24px; }
+    .icon-btn.active-mode {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .recent-mode-btn {
+      flex: 0 0 auto;
+      background: rgba(167, 58, 253, 0.12);
+      color: var(--accent);
+      border: none;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -819,6 +897,7 @@
         <span class="brand-title">Справочник • Буферы</span>
       </div>
       <div class="header-actions">
+        <button class="icon-btn" id="oneHandBtn" type="button" onclick="toggleOneHand()" title="Режим одной рукой (поиск внизу)">☝️</button>
         <button class="icon-btn" id="themeBtn" type="button" onclick="toggleTheme()" aria-label="Тема">🌙</button>
         <button class="icon-btn primary" data-admin hidden onclick="openFormModal()">+ Добавить</button>
       </div>
@@ -845,6 +924,8 @@
     </div>
     <div id="bufferList"></div>
   </main>
+
+  <div id="alphaIndex" class="alpha-index" hidden></div>
 
   <nav class="bottom-nav">
     <button class="nav-item active" id="tab-all" onclick="switchTab('all')">
@@ -886,6 +967,7 @@
       </div>
       <button class="ctrl-btn full photo-bind" data-admin hidden onclick="triggerDirectPhotoBind()">📷 Привязать точный QR с фото</button>
       <button class="ctrl-btn" onclick="toggleTsdBoost()" id="boostBtn">☀️ Яркость ТСД</button>
+      <button class="ctrl-btn" type="button" onclick="downloadQrPng()">💾 Скачать PNG</button>
       <button class="ctrl-btn" data-admin hidden onclick="editCurrentBuffer()">✏️ Изменить</button>
       <button class="ctrl-btn close-btn full" onclick="closeQrModal()">Закрыть</button>
     </div>
@@ -1093,10 +1175,40 @@
 
   const CACHE_KEY = 'shift-directory-cache-v1';
   const RECENT_KEY = 'shift-directory-recent-v1';
+  const COUNTS_KEY = 'shift-directory-counts-v1';
+  const STRIP_MODE_KEY = 'shift-directory-strip-mode-v1';
+  const ONE_HAND_KEY = 'shift-directory-one-hand-v1';
   let recentIds = [];
+  let openCounts = {};
+  let stripMode = 'frequent';
   try { recentIds = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch { recentIds = []; }
+  try { openCounts = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}') || {}; } catch { openCounts = {}; }
+  try { stripMode = localStorage.getItem(STRIP_MODE_KEY) || 'frequent'; } catch { stripMode = 'frequent'; }
   let lastRenderedIds = [];
   let wakeLockSentinel = null;
+
+  function applyOneHand(enabled) {
+    document.body.classList.toggle('one-hand', enabled);
+    const btn = document.getElementById('oneHandBtn');
+    if (btn) btn.classList.toggle('active-mode', enabled);
+  }
+  function toggleOneHand() {
+    const enabled = !document.body.classList.contains('one-hand');
+    applyOneHand(enabled);
+    try { localStorage.setItem(ONE_HAND_KEY, enabled ? '1' : '0'); } catch {}
+    showToast(enabled ? 'Режим одной рукой: поиск внизу' : 'Поиск возвращён наверх');
+  }
+  (function initOneHand() {
+    let saved = null;
+    try { saved = localStorage.getItem(ONE_HAND_KEY); } catch {}
+    applyOneHand(saved === null ? true : saved === '1');
+  })();
+
+  function toggleStripMode() {
+    stripMode = stripMode === 'frequent' ? 'recent' : 'frequent';
+    try { localStorage.setItem(STRIP_MODE_KEY, stripMode); } catch {}
+    renderRecentStrip();
+  }
 
   async function requestWakeLock() {
     try {
@@ -1114,23 +1226,115 @@
 
   function addRecent(id) {
     recentIds = [id, ...recentIds.filter(x => x !== id)].slice(0, 5);
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds)); } catch {}
+    openCounts[id] = (openCounts[id] || 0) + 1;
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds));
+      localStorage.setItem(COUNTS_KEY, JSON.stringify(openCounts));
+    } catch {}
     renderRecentStrip();
   }
 
   function renderRecentStrip() {
     const el = document.getElementById('recentStrip');
     if (!el) return;
-    const items = recentIds.map(id => buffers.find(b => b.id === id)).filter(Boolean);
+    let items = [];
+    if (stripMode === 'frequent') {
+      items = Object.entries(openCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([id]) => buffers.find(b => b.id === Number(id)))
+        .filter(Boolean)
+        .slice(0, 5);
+    } else {
+      items = recentIds.map(id => buffers.find(b => b.id === id)).filter(Boolean);
+    }
     if (items.length === 0) {
       el.hidden = true;
       el.innerHTML = '';
       return;
     }
     el.hidden = false;
-    el.innerHTML = '<span class="recent-label">Недавние:</span>' + items.map(item =>
+    const modeLabel = stripMode === 'frequent' ? '🔥 Частые ⇄' : '🕒 Недавние ⇄';
+    el.innerHTML = `<button class="recent-mode-btn" type="button" onclick="toggleStripMode()">${modeLabel}</button>` + items.map(item =>
       `<button class="recent-chip" type="button" onclick="openQrModal(${item.id})">${escapeHtml(item.name.replace(/^БУФЕР\s+/i, ''))} · ${escapeHtml(item.gate)}</button>`
     ).join('');
+  }
+
+  function jumpToLetter(letter) {
+    const target = document.querySelector(`.letter-group[data-letter="${CSS.escape(letter)}"]`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderAlphaIndex(letters) {
+    const el = document.getElementById('alphaIndex');
+    if (!el) return;
+    if (!letters || letters.length < 2) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = letters.map(l =>
+      `<button class="alpha-btn" type="button" data-letter="${escapeHtml(l)}" onclick="jumpToLetter('${escapeHtml(l)}')">${escapeHtml(l)}</button>`
+    ).join('');
+  }
+
+  function downloadQrPng() {
+    const item = buffers.find(b => b.id === activeBufferId);
+    if (!item) return;
+    const qrBox = document.getElementById('qrcode-container');
+    const srcCanvas = qrBox.querySelector('canvas');
+    const srcImg = qrBox.querySelector('img');
+    const qrSource = srcCanvas || srcImg;
+    if (!qrSource) {
+      showToast('Сначала привяжите QR-код');
+      return;
+    }
+    const W = 800, H = 1040;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#111318';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(28, 28, W - 56, H - 56);
+
+    ctx.fillStyle = '#111318';
+    ctx.fillRect(W / 2 - 70, 64, 140, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('RWB', W / 2, 94);
+
+    ctx.fillStyle = '#111318';
+    ctx.font = 'bold 54px sans-serif';
+    ctx.fillText('ДМД 3', W / 2, 174);
+
+    ctx.fillStyle = '#111318';
+    ctx.fillRect(W / 2 - 150, 198, 300, 52);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText('ВОРОТА ' + item.gate, W / 2, 233);
+
+    ctx.strokeStyle = '#111318';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(120, 286, 560, 560);
+    ctx.drawImage(qrSource, 150, 316, 500, 500);
+
+    ctx.fillStyle = '#111318';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.fillText(item.name, W / 2, 922, W - 100);
+    if (item.qr) {
+      ctx.fillStyle = '#555555';
+      ctx.font = '24px monospace';
+      ctx.fillText(item.qr, W / 2, 968);
+    }
+
+    const a = document.createElement('a');
+    a.download = item.name.replace(/\s+/g, '_') + '_Вор' + item.gate + '.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
+    showToast('Табличка сохранена в PNG');
   }
 
   function stepQrModal(delta) {
@@ -1257,6 +1461,7 @@
     const q = searchQuery.trim().toLowerCase();
 
     if (currentTab === 'gates' && !selectedGate && !q) {
+      renderAlphaIndex([]);
       renderGatesOverview();
       return;
     }
@@ -1301,11 +1506,13 @@
           <div style="font-size:13px;">${currentTab === 'fav' ? 'Нажмите ★ справа от нужного буфера, чтобы закрепить его на смену' : 'Попробуйте другой запрос или добавьте новый буфер'}</div>
         </div>
       `;
+      renderAlphaIndex([]);
       listEl.innerHTML = html;
       return;
     }
 
     if (currentTab === 'gates' && selectedGate) {
+      renderAlphaIndex([]);
       filtered.forEach(item => {
         html += renderBufferCardHtml(item);
       });
@@ -1322,9 +1529,10 @@
     });
 
     const letters = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ru'));
+    renderAlphaIndex(letters);
 
     letters.forEach(letter => {
-      html += `<div class="letter-group"><div class="letter-header">${escapeHtml(letter)}</div>`;
+      html += `<div class="letter-group" data-letter="${escapeHtml(letter)}"><div class="letter-header">${escapeHtml(letter)}</div>`;
       groups[letter].forEach(item => {
         html += renderBufferCardHtml(item);
       });
@@ -1752,8 +1960,30 @@
     });
   })();
 
+  // Проведение пальцем по алфавитной полоске А-Я
+  (function initAlphaTouch() {
+    const bar = document.getElementById('alphaIndex');
+    let lastL = '';
+    const pick = (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      const el = document.elementFromPoint(t.clientX, t.clientY);
+      const letter = el?.dataset?.letter;
+      if (letter && letter !== lastL) {
+        lastL = letter;
+        jumpToLetter(letter);
+      }
+    };
+    bar.addEventListener('touchstart', pick, { passive: true });
+    bar.addEventListener('touchmove', pick, { passive: true });
+    bar.addEventListener('touchend', () => { lastL = ''; }, { passive: true });
+  })();
+
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!window._swReloaded) { window._swReloaded = true; location.reload(); }
+    });
   }
 
   startApp();
