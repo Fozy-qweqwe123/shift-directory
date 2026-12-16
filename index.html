@@ -928,6 +928,7 @@
     document.getElementById('inputGate').value = '';
     document.getElementById('modalBufferName').textContent = '';
     document.getElementById('modalGate').textContent = '';
+    try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(RECENT_KEY); } catch {}
   }
 
   let useBrowserAuth = false;
@@ -1092,7 +1093,7 @@
     revision = data.revision;
     isAdmin = data.admin;
     buffers = data.buffers.map(b => ({...b, fav: favourites.has(b.id)}));
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ revision: data.revision, admin: data.admin, buffers: data.buffers })); } catch {}
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), revision: data.revision, admin: data.admin, buffers: data.buffers })); } catch {}
   }
 
   let visitReady = false;
@@ -1150,7 +1151,8 @@
       if (!isAuthErr && (browserKey || tgApp?.initData)) {
         try {
           const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-          if (cached && Array.isArray(cached.buffers) && cached.buffers.length) {
+          const freshEnough = cached && (!cached.savedAt || (Date.now() - cached.savedAt) < 12 * 60 * 60 * 1000);
+          if (freshEnough && Array.isArray(cached.buffers) && cached.buffers.length) {
             applyData(cached);
             document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
             document.getElementById('app-wrapper').style.display = '';
