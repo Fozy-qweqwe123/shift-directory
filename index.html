@@ -93,6 +93,19 @@
       color: var(--text);
     }
 
+    #access-denied.signin { min-height: 100svh; padding: 18px; }
+    .signin .denied-card { max-width: 390px; padding: 28px 20px 20px; }
+    .signin .denied-icon { font-size: 30px; }
+    .signin-action {
+      display: flex; width: 100%; min-height: 48px; align-items: center;
+      justify-content: center; padding: 12px 16px; margin-top: 12px; border: 0;
+      border-radius: 12px; font: inherit; font-weight: 700; text-decoration: none;
+      background: #1368ad; color: #fff; cursor: pointer;
+    }
+    .signin-action.secondary { background: #eef4fa; color: #134a78; }
+    .signin-action:focus-visible { outline: 3px solid #082f53; outline-offset: 3px; }
+    .signin-status { margin-top: 14px; color: #505969; font-size: 13px; }
+
     /* Шапка */
     .header {
       position: sticky;
@@ -832,7 +845,12 @@
   function deny(text) {
     document.getElementById('app-wrapper').style.display = 'none';
     document.querySelectorAll('.modal-overlay').forEach(el => el.classList.remove('open'));
-    document.getElementById('access-denied').classList.add('show');
+    const gate = document.getElementById('access-denied');
+    gate.classList.remove('signin');
+    gate.classList.add('show');
+    gate.querySelector('.denied-icon').textContent = '🔒';
+    gate.querySelector('h2').textContent = 'Доступ к справочнику';
+    gate.querySelector('p').textContent = 'Справочник могут открыть сотрудники с одобренным доступом.';
     document.getElementById('denied-user-id').textContent = text;
     buffers = [];
     document.getElementById('bufferList').replaceChildren();
@@ -844,6 +862,17 @@
     document.getElementById('modalGate').textContent = '';
   }
 
+  const signInStateKey = 'shift-directory-pending-v1';
+  function readSignInState() {
+    try {
+      const x = JSON.parse(sessionStorage.getItem(signInStateKey));
+      if (x && /^[a-f0-9]{32}$/.test(x.challenge) && /^[a-f0-9]{64}$/.test(x.device) &&
+          Number.isFinite(x.until) && x.until > Date.now()) return x;
+    } catch {}
+    return null;
+  }
+  function clearSignInState() { try { sessionStorage.removeItem(signInStateKey); } catch {} }
+  let useBrowserAuth = false;
   const sessionKey = 'shift-directory-device-v1';
   const session = () => { try { return localStorage.getItem(sessionKey) || ''; } catch { return ''; } };
   const encHex = arr => Array.from(arr, n => n.toString(16).padStart(2, '0')).join('');
@@ -858,9 +887,9 @@
   }
 
   async function api(path, body = {}, method = 'POST') {
-    try { return await call(path, tgApp?.initData && !pendingInvite ? {...body, initData:tgApp.initData} : {...body, browserKey}, method); }
+    try { return await call(path, tgApp?.initData && !useBrowserAuth ? {...body, initData:tgApp.initData} : {...body, browserKey}, method); }
     catch (e) {
-      if (['401','403'].includes(e.message) && !tgApp?.initData) {
+      if (['401','403'].includes(e.message) && (useBrowserAuth || !tgApp?.initData)) {
         try { localStorage.removeItem(sessionKey); } catch {}
         browserKey = '';
       }
@@ -869,41 +898,67 @@
     }
   }
 
-  async function browserSignIn(invite) {
-    const device = encHex(crypto.getRandomValues(new Uint8Array(32)));
+  async function browserSignIn(invite, saved) {
     const pane = document.getElementById('access-denied');
     const info = document.getElementById('denied-user-id');
-    pane.classList.add('show');
-    pane.querySelector('h2').textContent = 'Подтверждение входа';
-    pane.querySelector('p').textContent = 'Подтвердите вход в Telegram, затем вернитесь в браузер.';
-    info.textContent = 'Готовлю подтверждение…';
-    const result = await call('/api/browser/challenge',{invite,device});
+    pane.classList.add('show','signin');
+    pane.querySelector('.denied-icon').textContent = '🔐';
+    pane.querySelector('h2').textContent = 'Первый вход в ДМД-3';
+    pane.querySelector('p').textContent = 'Откройте бота. Если увидите «Запустить» или «Start», нажмите. Когда бот подтвердит вход, вернитесь на эту вкладку.';
+    info.textContent = 'Готовим безопасный вход…';
+    const device = saved?.device || encHex(crypto.getRandomValues(new Uint8Array(32)));
+    const result = saved || await call('/api/browser/challenge',{invite,device});
     if (!/^[a-f0-9]{32}$/.test(result.challenge)) throw new Error('invalid challenge');
-    info.textContent = 'Код на экране: ' + result.challenge.slice(-6).toUpperCase();
+    const until = saved?.until || Date.now() + 5 * 60 * 1000;
+    try { sessionStorage.setItem(signInStateKey,JSON.stringify({challenge:result.challenge,device,until})); } catch {}
+    info.textContent = 'Код для сверки: ' + result.challenge.slice(-6).toUpperCase();
     const jump = document.createElement('a');
-    jump.textContent = 'Подтвердить в Telegram';
+    jump.textContent = 'Открыть Telegram';
     jump.href = 'https://t.me/DMD3wbbot?start=web_' + result.challenge;
-    jump.className = 'ctrl-btn close-btn';
-    jump.style.display = 'inline-block';
+    jump.className = 'signin-action';
     jump.rel = 'noreferrer';
-    info.after(jump);
+    const check = document.createElement('button');
+    check.type = 'button';
+    check.textContent = 'Проверить подтверждение';
+    check.className = 'signin-action secondary';
+    const hint = document.createElement('div');
+    hint.className = 'signin-status';
+    hint.setAttribute('role','status');
+    hint.textContent = 'Ждём подтверждения. Код вводить не нужно.';
+    info.after(jump,check,hint);
     const key = result.challenge + '.' + device;
-    const until = Date.now() + 5 * 60 * 1000;
-    while (Date.now() < until) {
-      try {
-        const status = await call('/api/browser/status',{browserKey:key});
-        if(status.approved) {
-          browserKey=key;
-          try { localStorage.setItem(sessionKey,key); } catch {}
-          jump.remove();
-          pane.classList.remove('show');
-          return;
+    let wake = () => {};
+    function onReturn() { if (document.visibilityState === 'visible') wake(); }
+    check.onclick = () => { hint.textContent = 'Проверяем подтверждение…'; wake(); };
+    window.addEventListener('focus',onReturn);
+    document.addEventListener('visibilitychange',onReturn);
+    try {
+      while (Date.now() < until) {
+        try {
+          const status = await call('/api/browser/status',{browserKey:key});
+          if (status.approved) {
+            browserKey = key;
+            try { localStorage.setItem(sessionKey,key); } catch {}
+            pane.classList.remove('show','signin');
+            return;
+          }
+          hint.textContent = 'Ждём подтверждения. Код вводить не нужно.';
+        } catch(e) {
+          if (['401','403'].includes(e.message)) throw e;
+          hint.textContent = 'Не удалось проверить. Проверим ещё раз.';
         }
-      } catch(e) { if(['401','403'].includes(e.message)){jump.remove();throw e;} }
-      await new Promise(resolve => setTimeout(resolve,3000));
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve,3000);
+          wake = () => { clearTimeout(timer); resolve(); };
+        });
+      }
+      throw new Error('expired');
+    } finally {
+      clearSignInState();
+      window.removeEventListener('focus',onReturn);
+      document.removeEventListener('visibilitychange',onReturn);
+      jump.remove(); check.remove(); hint.remove();
     }
-    jump.remove();
-    throw new Error('expired');
   }
 
   function applyData(data) {
@@ -914,8 +969,12 @@
 
   async function startApp() {
     try {
-      if (tgApp?.initData && !pendingInvite) { tgApp.ready(); tgApp.expand(); }
-      else if (pendingInvite) { await browserSignIn(pendingInvite); }
+      const resume = pendingInvite ? null : readSignInState();
+      if (pendingInvite || resume) {
+        useBrowserAuth = true;
+        if (pendingInvite) clearSignInState();
+        await browserSignIn(pendingInvite,resume);
+      } else if (tgApp?.initData) { tgApp.ready(); tgApp.expand(); }
       else if (!browserKey) {
         deny('Откройте персональную ссылку от администратора или справочник в Telegram.');
         return;
