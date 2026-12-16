@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Рабочий справочник</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" integrity="sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o" crossorigin="anonymous"></script>
+  <style>
+    [hidden] { display: none !important; }
+    :root {
+      --bg: #f2f3f7;
+      --surface: #ffffff;
+      --text: #111318;
+      --muted: #6c7280;
+      --accent: #a73afd;
+      --accent-dark: #841ee0;
+      --border: #e4e6ed;
+      --dark-pill: #2b2d33;
+      --success: #16a34a;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 84px;
+    }
+
+    /* Экран блокировки доступа */
+    #access-denied {
+      display: none;
+      min-height: 100vh;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+
+    #access-denied.show {
+      display: flex;
+    }
+
+    .denied-card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 28px 22px;
+      max-width: 360px;
+      width: 100%;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+    }
+
+    .denied-icon {
+      font-size: 44px;
+      margin-bottom: 12px;
+    }
+
+    .denied-card h2 {
+      font-size: 20px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+
+    .denied-card p {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-bottom: 16px;
+    }
+
+    .denied-id-box {
+      background: #f4f5f8;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-family: monospace;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* Шапка */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px 12px;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-badge {
+      background: var(--dark-pill);
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      letter-spacing: 0.5px;
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      background: #f3f4f8;
+      border: 1px solid var(--border);
+      color: var(--text);
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .icon-btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* Поиск */
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 42px;
+      background: #f3f4f8;
+      border: 1.5px solid transparent;
+      border-radius: 12px;
+      padding: 0 38px 0 38px;
+      font-size: 15px;
+      color: var(--text);
+      outline: none;
+      transition: 0.15s;
+    }
+
+    .search-input:focus {
+      background: #fff;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(167, 58, 253, 0.12);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      color: var(--muted);
+      font-size: 16px;
+      pointer-events: none;
+    }
+
+    .clear-btn {
+      position: absolute;
+      right: 10px;
+      background: #dcdde4;
+      color: #333;
+      border: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 13px;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .clear-btn.visible {
+      display: flex;
+    }
+
+    /* Основной контейнер */
+    .container {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 10px 14px;
+    }
+
+    .stats-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 2px 4px 10px;
+      font-weight: 600;
+    }
+
+    /* Разделители букв */
+    .letter-group {
+      margin-bottom: 14px;
+    }
+
+    .letter-header {
+      position: sticky;
+      top: 108px;
+      z-index: 20;
+      background: var(--bg);
+      padding: 4px 6px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--accent-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    /* Карточка элемента списка */
+    .buffer-card {
+      background: var(--surface);
+      border-radius: 14px;
+      padding: 13px 14px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+      border: 1px solid rgba(228, 230, 237, 0.8);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    .buffer-card:active {
+      transform: scale(0.985);
+      background: #faf9fc;
+    }
+
+    .buffer-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .buffer-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .buffer-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .gate-tag {
+      background: var(--dark-pill);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+    }
+
+    .qr-verified-tag {
+      background: #dcfce7;
+      color: #15803d;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+
+    .qr-draft-tag {
+      background: #fef3c7;
+      color: #b45309;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+
+    .card-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .fav-btn {
+      background: none;
+      border: none;
+      font-size: 21px;
+      line-height: 1;
+      padding: 4px;
+      cursor: pointer;
+      color: #cfd3dc;
+    }
+
+    .fav-btn.active {
+      color: #ffb800;
+    }
+
+    /* Карточки ворот */
+    .gate-card {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 15px 16px;
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    .gate-card:active {
+      transform: scale(0.985);
+    }
+
+    .gate-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .gate-card-badge {
+      background: var(--dark-pill);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 9px;
+      letter-spacing: 0.4px;
+    }
+
+    .gate-card-count {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      background: rgba(167, 58, 253, 0.1);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+
+    .gate-card-preview {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .gate-detail-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      padding: 12px 14px;
+      border-radius: 14px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .back-gates-btn {
+      background: #f3f4f8;
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    /* Нижняя навигация */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+      z-index: 40;
+    }
+
+    .nav-item {
+      flex: 1;
+      border: none;
+      background: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 4px 0;
+    }
+
+    .nav-item.active {
+      color: var(--accent);
+    }
+
+    .nav-icon {
+      font-size: 19px;
+      line-height: 1;
+    }
+
+    /* Модальное окно с табличкой RWB */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 17, 23, 0.72);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal-overlay.tsd-boost {
+      background: #ffffff;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 390px;
+      background: #fff;
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      animation: popIn 0.16s ease-out;
+    }
+
+    .modal-overlay.tsd-boost .modal-sheet {
+      box-shadow: none;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.94); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .sign-card {
+      background: #ffffff;
+      border: 3px solid #222428;
+      border-radius: 20px;
+      padding: 18px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .sign-rwb {
+      background: #2b2d33;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      padding: 4px 16px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+
+    .sign-warehouse {
+      font-size: 32px;
+      font-weight: 900;
+      color: #1c1e22;
+      letter-spacing: 1px;
+      line-height: 1.05;
+      margin-bottom: 8px;
+    }
+
+    .sign-gate {
+      background: #2b2d33;
+      color: #ffffff;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      padding: 7px 26px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+
+    .sign-qr-frame {
+      border: 2.5px solid #222428;
+      border-radius: 18px;
+      padding: 16px;
+      background: #ffffff;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #qrcode-container img,
+    #qrcode-container canvas {
+      display: block;
+      width: 210px !important;
+      height: 210px !important;
+    }
+
+    .modal-overlay.tsd-boost #qrcode-container img,
+    .modal-overlay.tsd-boost #qrcode-container canvas {
+      width: 240px !important;
+      height: 240px !important;
+    }
+
+    .sign-buffer-box {
+      width: 100%;
+      border: 2.5px solid #222428;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 17px;
+      font-weight: 900;
+      color: #1c1e22;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .sign-status-note {
+      margin-top: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .modal-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .ctrl-btn {
+      height: 42px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #f4f5f8;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .ctrl-btn.full {
+      grid-column: span 2;
+    }
+
+    .ctrl-btn.photo-bind {
+      background: #f3e8ff;
+      color: var(--accent-dark);
+      border-color: #d8b4fe;
+    }
+
+    .ctrl-btn.close-btn {
+      background: #1c1e22;
+      color: #fff;
+      border: none;
+    }
+
+    /* Форма добавления / редактирования */
+    .form-modal h3 {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .form-control {
+      width: 100%;
+      height: 42px;
+      border: 1.5px solid var(--border);
+      border-radius: 11px;
+      padding: 0 12px;
+      font-size: 15px;
+      outline: none;
+    }
+
+    .form-control:focus {
+      border-color: var(--accent);
+    }
+
+    .qr-scan-upload {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px;
+      border: 1.5px dashed var(--accent);
+      border-radius: 11px;
+      background: rgba(167, 58, 253, 0.05);
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 8px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 46px 20px;
+      color: var(--muted);
+    }
+
+    .empty-state .emoji {
+      font-size: 38px;
+      margin-bottom: 10px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 82px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1c1e22;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: 0.2s;
+      z-index: 200;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+<!-- Экран отказа в доступе (активируется при отказе сервера) -->
+<div id="access-denied">
+  <div class="denied-card">
+    <div class="denied-icon">⛔</div>
+    <h2>Доступ закрыт</h2>
+    <p>Этот справочник буферов доступен только авторизованным сотрудникам смены.</p>
+    <div class="denied-id-box" id="denied-user-id">ID: неизвестен</div>
+  </div>
+</div>
+
+<!-- Основной интерфейс приложения -->
+<div id="app-wrapper" style="display:none">
+  <header class="header">
+    <div class="header-top">
+      <div class="brand">
+        <span class="brand-badge">Смена</span>
+        <span class="brand-title">Справочник • Буферы</span>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn primary" data-admin hidden onclick="openFormModal()">+ Добавить</button>
+      </div>
+    </div>
+
+    <div class="search-box">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        id="searchInput"
+        class="search-input"
+        placeholder="Город, буфер или ворота (номер)..."
+        autocomplete="off"
+      />
+      <button id="clearSearch" class="clear-btn" onclick="clearSearch()">✕</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="stats-bar">
+      <span id="listTitle">Все направления (А–Я)</span>
+      <span id="counterText">0 шт.</span>
+    </div>
+    <div id="bufferList"></div>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" id="tab-all" onclick="switchTab('all')">
+      <span class="nav-icon">📋</span>
+      <span>Все (А–Я)</span>
+    </button>
+    <button class="nav-item" id="tab-gates" onclick="switchTab('gates')">
+      <span class="nav-icon">🚪</span>
+      <span>Ворота</span>
+    </button>
+    <button class="nav-item" id="tab-fav" onclick="switchTab('fav')">
+      <span class="nav-icon">★</span>
+      <span>На смену</span>
+    </button>
+  </nav>
+</div>
+
+<!-- Скрытый input для быстрой привязки QR с фото прямо в карточке -->
+<input type="file" id="directPhotoInput" accept="image/*" style="display:none" />
+
+<!-- Модалка с табличкой QR -->
+<div class="modal-overlay" id="qrModal" onclick="closeQrModalOnBg(event)">
+  <div class="modal-sheet">
+    <div class="sign-card">
+      <div class="sign-rwb">Смена</div>
+      <div class="sign-warehouse">Справочник</div>
+      <div class="sign-gate" id="modalGate">ВОРОТА</div>
+      <div class="sign-qr-frame">
+        <div id="qrcode-container"></div>
+      </div>
+      <div class="sign-buffer-box" id="modalBufferName">Название буфера</div>
+      <div class="sign-status-note" id="modalQrStatus"></div>
+    </div>
+
+    <div class="modal-controls">
+      <button class="ctrl-btn full photo-bind" data-admin hidden onclick="triggerDirectPhotoBind()">📷 Привязать точный QR с фото</button>
+      <button class="ctrl-btn" onclick="toggleTsdBoost()" id="boostBtn">☀️ Яркость ТСД</button>
+      <button class="ctrl-btn" data-admin hidden onclick="editCurrentBuffer()">✏️ Изменить</button>
+      <button class="ctrl-btn close-btn full" onclick="closeQrModal()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка добавления / редактирования -->
+<div class="modal-overlay" id="formModal" onclick="closeFormModalOnBg(event)">
+  <div class="modal-sheet form-modal">
+    <h3 id="formTitle">Новый буфер</h3>
+    <input type="hidden" id="editId" />
+
+    <div class="form-group">
+      <label>Название буфера (как на листе)</label>
+      <input type="text" id="inputName" class="form-control" placeholder="Например: Название буфера" />
+    </div>
+
+    <div class="form-group">
+      <label>Номер ворот</label>
+      <input type="text" id="inputGate" class="form-control" placeholder="Номер ворот" inputmode="numeric" />
+    </div>
+
+    <div class="form-group">
+      <label>Значение QR-кода (текст/штрихкод или скан с фото)</label>
+      <label class="qr-scan-upload">
+        📷 Распознать QR с фотографии
+        <input type="file" id="qrPhotoInput" accept="image/*" style="display:none" />
+      </label>
+      <input type="text" id="inputQr" class="form-control" placeholder="Содержимое QR-кода" />
+    </div>
+
+    <div class="modal-controls">
+      <button class="ctrl-btn" id="deleteBtn" style="color:#d92d20; display:none;" onclick="deleteBuffer()">🗑 Удалить</button>
+      <button class="ctrl-btn" onclick="closeFormModal()">Отмена</button>
+      <button class="ctrl-btn close-btn" id="saveBtn" onclick="saveBuffer()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const tgApp = window.Telegram?.WebApp;
+  const API_URL = 'https://YOUR-PRIVATE-API.example';
+  let buffers = [];
+  let revision = 0;
+  let isAdmin = false;
+  let writing = false;
+  const favourites = new Set();
+
+  function deny(text) {
+    document.getElementById('app-wrapper').style.display = 'none';
+    document.querySelectorAll('.modal-overlay').forEach(el => el.classList.remove('open'));
+    document.getElementById('access-denied').classList.add('show');
+    document.getElementById('denied-user-id').textContent = text;
+    buffers = [];
+    document.getElementById('bufferList').replaceChildren();
+    document.getElementById('qrcode-container').replaceChildren();
+    document.getElementById('inputQr').value = '';
+    document.getElementById('inputName').value = '';
+    document.getElementById('inputGate').value = '';
+    document.getElementById('modalBufferName').textContent = '';
+    document.getElementById('modalGate').textContent = '';
+  }
+
+  async function api(path, body = {}, method = 'POST') {
+    const reply = await fetch(API_URL + path, {
+      method, cache: 'no-store', credentials: 'omit',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...body, initData: tgApp.initData})
+    });
+    if (reply.status === 401 || reply.status === 403) {
+      deny('Нет доступа или сессия истекла. Откройте приложение заново через бота.');
+    }
+    if (!reply.ok) throw new Error(String(reply.status));
+    return reply.json();
+  }
+
+  function applyData(data) {
+    revision = data.revision;
+    isAdmin = data.admin;
+    buffers = data.buffers.map(b => ({...b, fav: favourites.has(b.id)}));
+  }
+
+  async function startApp() {
+    if (!tgApp?.initData) return deny('Откройте приложение через Telegram-бота.');
+    tgApp.ready();
+    tgApp.expand();
+    try {
+      applyData(await api('/api/buffers'));
+      document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
+      document.getElementById('app-wrapper').style.display = '';
+      render();
+    } catch (e) {
+      if (!['401','403'].includes(e.message))
+        deny('Сервер недоступен. Попробуйте открыть приложение позже.');
+    }
+  }
+
+  let currentTab = 'all';
+  let selectedGate = null;
+  let searchQuery = '';
+  let activeBufferId = null;
+
+  async function saveState() {
+    if (!isAdmin || writing) return false;
+    writing = true;
+    try {
+      applyData(await api('/api/buffers', {revision, buffers}, 'PUT'));
+      render();
+      return true;
+    } catch (e) {
+      if (!['401','403'].includes(e.message)) {
+        showToast(e.message === '409' ? 'Данные уже изменены. Повторите правку.' : 'Не удалось сохранить.');
+        try { applyData(await api('/api/buffers')); render(); } catch (_) {}
+      }
+      return false;
+    } finally { writing = false; }
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  function getSortKey(name) {
+    return name.replace(/^БУФЕР\s+/i, '').trim().toUpperCase();
+  }
+
+  function render() {
+    const listEl = document.getElementById('bufferList');
+    const q = searchQuery.trim().toLowerCase();
+
+    if (currentTab === 'gates' && !selectedGate && !q) {
+      renderGatesOverview();
+      return;
+    }
+
+    let filtered = buffers.filter(b => {
+      if (currentTab === 'fav' && !b.fav) return false;
+      if (currentTab === 'gates' && selectedGate && b.gate !== selectedGate) return false;
+      if (!q) return true;
+      return b.name.toLowerCase().includes(q) || (`ворота ${b.gate}`).includes(q) || b.gate.includes(q);
+    });
+
+    filtered.sort((a, b) => getSortKey(a.name).localeCompare(getSortKey(b.name), 'ru'));
+
+    if (currentTab === 'fav') {
+      document.getElementById('listTitle').textContent = 'Избранные на смену';
+    } else if (currentTab === 'gates' && selectedGate) {
+      document.getElementById('listTitle').textContent = `Ворота ${selectedGate}`;
+    } else {
+      document.getElementById('listTitle').textContent = q ? 'Результаты поиска' : 'Все направления (А–Я)';
+    }
+
+    document.getElementById('counterText').textContent = `${filtered.length} шт.`;
+
+    let html = '';
+
+    if (currentTab === 'gates' && selectedGate) {
+      html += `
+        <div class="gate-detail-header">
+          <button class="back-gates-btn" onclick="backToAllGates()">← Все ворота</button>
+          <span class="gate-card-badge">ВОРОТА ${selectedGate}</span>
+        </div>
+      `;
+    }
+
+    if (filtered.length === 0) {
+      html += `
+        <div class="empty-state">
+          <div class="emoji">${currentTab === 'fav' ? '★' : '📦'}</div>
+          <div style="font-weight:700; color:var(--text); margin-bottom:4px;">Ничего не найдено</div>
+          <div style="font-size:13px;">${currentTab === 'fav' ? 'Нажмите ★ справа от нужного буфера, чтобы закрепить его на смену' : 'Попробуйте другой запрос или добавьте новый буфер'}</div>
+        </div>
+      `;
+      listEl.innerHTML = html;
+      return;
+    }
+
+    if (currentTab === 'gates' && selectedGate) {
+      filtered.forEach(item => {
+        html += renderBufferCardHtml(item);
+      });
+      listEl.innerHTML = html;
+      return;
+    }
+
+    const groups = {};
+    filtered.forEach(item => {
+      const key = getSortKey(item.name);
+      const firstChar = key.charAt(0) || '#';
+      if (!groups[firstChar]) groups[firstChar] = [];
+      groups[firstChar].push(item);
+    });
+
+    const letters = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ru'));
+
+    letters.forEach(letter => {
+      html += `<div class="letter-group"><div class="letter-header">${escapeHtml(letter)}</div>`;
+      groups[letter].forEach(item => {
+        html += renderBufferCardHtml(item);
+      });
+      html += `</div>`;
+    });
+
+    listEl.innerHTML = html;
+  }
+
+  function renderBufferCardHtml(item) {
+    const statusBadge = item.verified
+      ? `<span class="qr-verified-tag">✓ QR с фото</span>`
+      : `<span class="qr-draft-tag">Привязать QR</span>`;
+
+    return `
+      <div class="buffer-card" onclick="openQrModal(${item.id})">
+        <div class="buffer-info">
+          <div class="buffer-name">${escapeHtml(item.name)}</div>
+          <div class="buffer-meta">
+            <span class="gate-tag">ВОРОТА ${escapeHtml(item.gate)}</span>
+            ${statusBadge}
+          </div>
+        </div>
+        <div class="card-right">
+          <button class="fav-btn ${item.fav ? 'active' : ''}" onclick="toggleFav(event, ${item.id})" title="На смену">
+            ${item.fav ? '★' : '☆'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGatesOverview() {
+    const listEl = document.getElementById('bufferList');
+    const gateMap = {};
+
+    buffers.forEach(b => {
+      const g = b.gate.trim();
+      if (!gateMap[g]) gateMap[g] = [];
+      gateMap[g].push(b);
+    });
+
+    const sortedGates = Object.keys(gateMap).sort((a, b) => {
+      const na = parseInt(a, 10);
+      const nb = parseInt(b, 10);
+      if (!isNaN(na) && !isNaN(nb)) return na - nb;
+      return a.localeCompare(b, 'ru');
+    });
+
+    document.getElementById('listTitle').textContent = 'Ворота склада';
+    document.getElementById('counterText').textContent = `${sortedGates.length} ворот`;
+
+    if (sortedGates.length === 0) {
+      listEl.innerHTML = `
+        <div class="empty-state">
+          <div class="emoji">🚪</div>
+          <div style="font-weight:700; color:var(--text);">Ворота не добавлены</div>
+        </div>
+      `;
+      return;
+    }
+
+    let html = '';
+    sortedGates.forEach(gate => {
+      const items = gateMap[gate].sort((a, b) => getSortKey(a.name).localeCompare(getSortKey(b.name), 'ru'));
+      const previewNames = items.map(i => i.name.replace(/^БУФЕР\s+/i, '')).join(', ');
+      html += `
+        <div class="gate-card" onclick="selectGate('${escapeHtml(gate)}')">
+          <div class="gate-card-top">
+            <span class="gate-card-badge">ВОРОТА ${escapeHtml(gate)}</span>
+            <span class="gate-card-count">${items.length} ${getPluralBuffer(items.length)} →</span>
+          </div>
+          <div class="gate-card-preview">${escapeHtml(previewNames)}</div>
+        </div>
+      `;
+    });
+
+    listEl.innerHTML = html;
+  }
+
+  function getPluralBuffer(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return 'буфер';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'буфера';
+    return 'буферов';
+  }
+
+  function selectGate(gate) {
+    selectedGate = gate;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function backToAllGates() {
+    selectedGate = null;
+    render();
+  }
+
+  function switchTab(tab) {
+    currentTab = tab;
+    if (tab !== 'gates') selectedGate = null;
+    document.getElementById('tab-all').classList.toggle('active', tab === 'all');
+    document.getElementById('tab-gates').classList.toggle('active', tab === 'gates');
+    document.getElementById('tab-fav').classList.toggle('active', tab === 'fav');
+    render();
+  }
+
+  function toggleFav(e, id) {
+    e.stopPropagation();
+    const item = buffers.find(b => b.id === id);
+    if (!item) return;
+    item.fav = !item.fav;
+    if (item.fav) favourites.add(id); else favourites.delete(id);
+    render();
+    showToast(item.fav ? 'Добавлено в «На смену»' : 'Убрано из избранного');
+  }
+
+  // Поиск
+  const searchInput = document.getElementById('searchInput');
+  const clearBtn = document.getElementById('clearSearch');
+
+  searchInput.addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    clearBtn.classList.toggle('visible', searchQuery.length > 0);
+    render();
+  });
+
+  function clearSearch() {
+    searchQuery = '';
+    searchInput.value = '';
+    clearBtn.classList.remove('visible');
+    render();
+  }
+
+  // Модалка QR
+  function openQrModal(id) {
+    const item = buffers.find(b => b.id === id);
+    if (!item) return;
+    activeBufferId = id;
+
+    document.getElementById('modalGate').textContent = `ВОРОТА ${item.gate}`;
+    document.getElementById('modalBufferName').textContent = item.name;
+    document.getElementById('modalQrStatus').textContent = item.verified
+      ? '✓ Оригинальный QR-код привязан с фото'
+      : '⚠️ Нажмите кнопку ниже и выберите фото таблички, чтобы загрузить точный QR';
+
+    const qrContainer = document.getElementById('qrcode-container');
+    qrContainer.innerHTML = '';
+    if (item.verified && item.qr && window.QRCode) new QRCode(qrContainer, {
+      text: item.qr,
+      width: 240,
+      height: 240,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+
+    const modal = document.getElementById('qrModal');
+    modal.classList.remove('tsd-boost');
+    document.getElementById('boostBtn').textContent = '☀️ Яркость ТСД';
+    modal.classList.add('open');
+
+    if (window.Telegram && window.Telegram.WebApp) {
+      window.Telegram.WebApp.BackButton.show();
+      window.Telegram.WebApp.BackButton.onClick(closeQrModal);
+    }
+  }
+
+  function closeQrModal() {
+    document.getElementById('qrModal').classList.remove('open', 'tsd-boost');
+    if (window.Telegram && window.Telegram.WebApp) {
+      window.Telegram.WebApp.BackButton.hide();
+    }
+  }
+
+  function closeQrModalOnBg(e) {
+    if (e.target === document.getElementById('qrModal')) closeQrModal();
+  }
+
+  function toggleTsdBoost() {
+    const modal = document.getElementById('qrModal');
+    const boosted = modal.classList.toggle('tsd-boost');
+    document.getElementById('boostBtn').textContent = boosted ? '🌙 Обычный режим' : '☀️ Яркость ТСД';
+  }
+
+  // Декодирование QR с изображения с многоступенчатым улучшением контраста (против бликов ламинации)
+  function decodeQrFromFile(file, callback) {
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const scales = [1000, 1400, 700];
+        for (let maxDim of scales) {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          canvas.width = w;
+          canvas.height = h;
+          ctx.drawImage(img, 0, 0, w, h);
+
+          // Попытка 1: оригинал
+          let imgData = ctx.getImageData(0, 0, w, h);
+          let code = jsQR(imgData.data, w, h, { inversionAttempts: "dontInvert" });
+          if (code && code.data) {
+            callback(code.data);
+            return;
+          }
+
+          // Попытка 2: усиление контраста (помогает против бликов)
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const val = gray < 135 ? 0 : 255;
+            d[i] = d[i + 1] = d[i + 2] = val;
+          }
+          code = jsQR(d, w, h, { inversionAttempts: "dontInvert" });
+          if (code && code.data) {
+            callback(code.data);
+            return;
+          }
+        }
+        callback(null);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // Прямая привязка фото из карточки QR
+  function triggerDirectPhotoBind() {
+    document.getElementById('directPhotoInput').click();
+  }
+
+  document.getElementById('directPhotoInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!isAdmin || writing || !file || !activeBufferId) return;
+    const targetId = activeBufferId;
+    showToast('Распознаю QR с фото...');
+    decodeQrFromFile(file, async (decodedText) => {
+      if (decodedText && !writing) {
+        const item = buffers.find(b => b.id === targetId);
+        if (item) {
+          item.qr = decodedText;
+          item.verified = true;
+          if (!await saveState()) return;
+          if (activeBufferId === targetId) openQrModal(targetId);
+          showToast('Точный QR-код успешно привязан!');
+        }
+      } else {
+        showToast('Не удалось считать QR — попробуйте обрезать фото ближе к коду');
+      }
+      e.target.value = '';
+    });
+  });
+
+  // Добавление и редактирование
+  function openFormModal(item = null) {
+    if (!isAdmin || writing) return;
+    document.getElementById('formTitle').textContent = item ? 'Редактировать буфер' : 'Новый буфер';
+    document.getElementById('editId').value = item ? item.id : '';
+    document.getElementById('inputName').value = item ? item.name : '';
+    document.getElementById('inputGate').value = item ? item.gate : '';
+    document.getElementById('inputQr').value = item ? item.qr : '';
+    document.getElementById('deleteBtn').style.display = item ? 'flex' : 'none';
+    document.getElementById('formModal').classList.add('open');
+  }
+
+  function editCurrentBuffer() {
+    const item = buffers.find(b => b.id === activeBufferId);
+    closeQrModal();
+    if (item) openFormModal(item);
+  }
+
+  function closeFormModal() {
+    document.getElementById('formModal').classList.remove('open');
+  }
+
+  function closeFormModalOnBg(e) {
+    if (e.target === document.getElementById('formModal')) closeFormModal();
+  }
+
+  async function saveBuffer() {
+    if (!isAdmin || writing) return;
+    const idVal = document.getElementById('editId').value;
+    let name = document.getElementById('inputName').value.trim().toUpperCase();
+    const gate = document.getElementById('inputGate').value.trim();
+    const qr = document.getElementById('inputQr').value.trim();
+
+    if (!name || !/^[0-9]{1,4}$/.test(gate)) {
+      showToast('Укажите название буфера и номер ворот');
+      return;
+    }
+    if (!name.startsWith('БУФЕР')) {
+      name = 'БУФЕР ' + name;
+    }
+
+    if (idVal) {
+      const idx = buffers.findIndex(b => b.id === Number(idVal));
+      if (idx !== -1) {
+        buffers[idx].name = name;
+        buffers[idx].gate = gate;
+        if (qr !== buffers[idx].qr) {
+          buffers[idx].qr = qr;
+          buffers[idx].verified = Boolean(qr);
+        }
+      }
+    } else {
+      buffers.push({
+        id: Date.now(),
+        name,
+        gate,
+        qr: qr,
+        verified: Boolean(qr),
+        fav: false
+      });
+    }
+
+    if (await saveState()) {
+      closeFormModal();
+      showToast('Сохранено');
+    }
+  }
+
+  async function deleteBuffer() {
+    if (!isAdmin || writing || !confirm('Удалить буфер из общего справочника?')) return;
+    const idVal = Number(document.getElementById('editId').value);
+    buffers = buffers.filter(b => b.id !== idVal);
+    if (await saveState()) {
+      closeFormModal();
+      showToast('Буфер удалён');
+    }
+  }
+
+  // Распознавание QR в форме добавления
+  document.getElementById('qrPhotoInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    decodeQrFromFile(file, (decodedText) => {
+      if (decodedText) {
+        document.getElementById('inputQr').value = decodedText;
+        showToast('QR-код успешно считан с фото!');
+      } else {
+        showToast('QR не распознан — обрежьте фото ближе к квадрату кода');
+      }
+      e.target.value = '';
+    });
+  });
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  startApp();
+</script>
+</body>
+</html>
