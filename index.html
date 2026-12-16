@@ -5,6 +5,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Рабочий справочник</title>
+  <meta name="theme-color" content="#a73afd" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ДМД 3" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
   <script>
     window.shiftInvite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
     // Keep the fragment: Telegram's “open in browser” uses the current page address.
@@ -15,6 +22,46 @@
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" integrity="sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o" crossorigin="anonymous"></script>
   <style>
     [hidden] { display: none !important; }
+    .recent-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 2px 0 12px;
+      scrollbar-width: none;
+    }
+    .recent-strip::-webkit-scrollbar { display: none; }
+    .recent-label {
+      flex: 0 0 auto;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .recent-chip {
+      flex: 0 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .recent-chip:active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .qr-nav-row {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
     :root {
       --bg: #f2f3f7;
       --surface: #ffffff;
@@ -763,6 +810,7 @@
   </header>
 
   <main class="container">
+    <div id="recentStrip" class="recent-strip" hidden></div>
     <div class="stats-bar">
       <span id="listTitle">Все направления (А–Я)</span>
       <span id="counterText">0 шт.</span>
@@ -804,6 +852,10 @@
     </div>
 
     <div class="modal-controls">
+      <div class="qr-nav-row">
+        <button class="ctrl-btn" type="button" onclick="stepQrModal(-1)">← Пред.</button>
+        <button class="ctrl-btn" type="button" onclick="stepQrModal(1)">След. →</button>
+      </div>
       <button class="ctrl-btn full photo-bind" data-admin hidden onclick="triggerDirectPhotoBind()">📷 Привязать точный QR с фото</button>
       <button class="ctrl-btn" onclick="toggleTsdBoost()" id="boostBtn">☀️ Яркость ТСД</button>
       <button class="ctrl-btn" data-admin hidden onclick="editCurrentBuffer()">✏️ Изменить</button>
@@ -987,10 +1039,60 @@
     gate.classList.remove('show','signin');
   }
 
+  const CACHE_KEY = 'shift-directory-cache-v1';
+  const RECENT_KEY = 'shift-directory-recent-v1';
+  let recentIds = [];
+  try { recentIds = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch { recentIds = []; }
+  let lastRenderedIds = [];
+  let wakeLockSentinel = null;
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+      }
+    } catch {}
+  }
+
+  function releaseWakeLock() {
+    try { wakeLockSentinel?.release(); } catch {}
+    wakeLockSentinel = null;
+  }
+
+  function addRecent(id) {
+    recentIds = [id, ...recentIds.filter(x => x !== id)].slice(0, 5);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds)); } catch {}
+    renderRecentStrip();
+  }
+
+  function renderRecentStrip() {
+    const el = document.getElementById('recentStrip');
+    if (!el) return;
+    const items = recentIds.map(id => buffers.find(b => b.id === id)).filter(Boolean);
+    if (items.length === 0) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = '<span class="recent-label">Недавние:</span>' + items.map(item =>
+      `<button class="recent-chip" type="button" onclick="openQrModal(${item.id})">${escapeHtml(item.name.replace(/^БУФЕР\s+/i, ''))} · ${escapeHtml(item.gate)}</button>`
+    ).join('');
+  }
+
+  function stepQrModal(delta) {
+    if (!lastRenderedIds.length || activeBufferId == null) return;
+    const idx = lastRenderedIds.indexOf(activeBufferId);
+    const nextIdx = idx === -1 ? 0 : (idx + delta + lastRenderedIds.length) % lastRenderedIds.length;
+    openQrModal(lastRenderedIds[nextIdx]);
+  }
+
   function applyData(data) {
     revision = data.revision;
     isAdmin = data.admin;
     buffers = data.buffers.map(b => ({...b, fav: favourites.has(b.id)}));
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ revision: data.revision, admin: data.admin, buffers: data.buffers })); } catch {}
   }
 
   let visitReady = false;
@@ -1044,6 +1146,20 @@
         document.getElementById('formTitle').textContent = 'Добавить направление';
       }
     } catch (e) {
+      const isAuthErr = ['401','403','409','storage'].includes(e.message);
+      if (!isAuthErr && (browserKey || tgApp?.initData)) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+          if (cached && Array.isArray(cached.buffers) && cached.buffers.length) {
+            applyData(cached);
+            document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
+            document.getElementById('app-wrapper').style.display = '';
+            render();
+            showToast('Офлайн-режим: показан сохранённый список');
+            return;
+          }
+        } catch {}
+      }
       deny(e.message==='409' ? 'Эта ссылка привязана к другому браузеру. В боте нажмите «Сменить браузер», скопируйте новую ссылку и вставьте её сюда.' :
         e.message==='storage' ? 'Откройте личную ссылку в обычной вкладке Safari или Chrome, чтобы браузер мог сохранить вход.' :
         ['401','403'].includes(e.message) ? 'Ссылка больше не действует или доступ не одобрен. Возьмите актуальную ссылку в боте.' :
@@ -1100,6 +1216,8 @@
     });
 
     filtered.sort((a, b) => getSortKey(a.name).localeCompare(getSortKey(b.name), 'ru'));
+    lastRenderedIds = filtered.map(b => b.id);
+    renderRecentStrip();
 
     if (currentTab === 'fav') {
       document.getElementById('listTitle').textContent = 'Избранные на смену';
@@ -1294,6 +1412,8 @@
     const item = buffers.find(b => b.id === id);
     if (!item) return;
     activeBufferId = id;
+    addRecent(id);
+    requestWakeLock();
 
     document.getElementById('modalGate').textContent = `ВОРОТА ${item.gate}`;
     document.getElementById('modalBufferName').textContent = item.name;
@@ -1324,6 +1444,7 @@
   }
 
   function closeQrModal() {
+    releaseWakeLock();
     document.getElementById('qrModal').classList.remove('open', 'tsd-boost');
     if (window.Telegram && window.Telegram.WebApp) {
       window.Telegram.WebApp.BackButton.hide();
@@ -1554,6 +1675,31 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  // Свайпы влево/вправо и стрелки в модалке QR
+  (function initQrSwipe() {
+    const qrModalEl = document.getElementById('qrModal');
+    let touchStartX = null;
+    qrModalEl.addEventListener('touchstart', (e) => {
+      touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+    qrModalEl.addEventListener('touchend', (e) => {
+      if (touchStartX === null) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      touchStartX = null;
+      if (Math.abs(dx) > 55) stepQrModal(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    document.addEventListener('keydown', (e) => {
+      if (!qrModalEl.classList.contains('open')) return;
+      if (e.key === 'ArrowLeft') stepQrModal(-1);
+      if (e.key === 'ArrowRight') stepQrModal(1);
+      if (e.key === 'Escape') closeQrModal();
+    });
+  })();
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
   startApp();
