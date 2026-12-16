@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shift-directory-v2';
+const CACHE_NAME = 'shift-directory-v3';
 const PRECACHE = [
   './',
   './index.html',
