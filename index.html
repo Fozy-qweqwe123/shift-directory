@@ -7,7 +7,8 @@
   <title>Рабочий справочник</title>
   <script>
     window.shiftInvite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
-    if (window.shiftInvite) history.replaceState(null, '', location.pathname + location.search);
+    // Keep the fragment: Telegram's “open in browser” uses the current page address.
+    // The fragment is not part of the HTTP request.
   </script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
@@ -105,6 +106,12 @@
     .signin-action.secondary { background: #eef4fa; color: #134a78; }
     .signin-action:focus-visible { outline: 3px solid #082f53; outline-offset: 3px; }
     .signin-status { margin-top: 14px; color: #505969; font-size: 13px; }
+
+    #invite-recovery { margin-top: 16px; text-align: left; }
+    #invite-recovery label { display: block; font-size: 14px; font-weight: 700; }
+    #invite-url { width: 100%; margin-top: 6px; padding: 11px; border: 1px solid #c9cdd5; border-radius: 10px; font-size: 16px; }
+    #invite-help { margin-top: 14px; text-align: center; font: inherit; font-size: 14px; color: #134a78; display: block; }
+    #invite-error { margin-top: 8px; color: #99271d; font-size: 14px; }
 
     /* Шапка */
     .header {
@@ -718,7 +725,14 @@
     <div class="denied-icon">⛔</div>
     <h2>Доступ закрыт</h2>
     <p>Этот справочник буферов доступен только авторизованным сотрудникам смены.</p>
-    <div class="denied-id-box" id="denied-user-id">ID: неизвестен</div>
+    <div class="denied-id-box" id="denied-user-id" role="status">Проверяем доступ…</div>
+    <form id="invite-recovery" hidden novalidate>
+      <label for="invite-url">Личная ссылка из бота</label>
+      <input id="invite-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ссылку целиком" aria-describedby="invite-error">
+      <div id="invite-error" role="alert" hidden></div>
+      <button class="signin-action" type="submit">Войти по ссылке</button>
+      <a id="invite-help" href="https://t.me/DMD3wbbot" rel="noreferrer" target="_blank">Где взять личную ссылку</a>
+    </form>
   </div>
 </div>
 
@@ -852,6 +866,7 @@
     gate.querySelector('h2').textContent = 'Доступ к справочнику';
     gate.querySelector('p').textContent = 'Справочник могут открыть сотрудники с одобренным доступом.';
     document.getElementById('denied-user-id').textContent = text;
+    document.getElementById('invite-recovery').hidden = false;
     buffers = [];
     document.getElementById('bufferList').replaceChildren();
     document.getElementById('qrcode-container').replaceChildren();
@@ -866,7 +881,7 @@
   const sessionKey = 'shift-directory-device-v1';
   const session = () => { try { return localStorage.getItem(sessionKey) || ''; } catch { return ''; } };
   const encHex = arr => Array.from(arr, n => n.toString(16).padStart(2, '0')).join('');
-  const pendingInvite = window.shiftInvite;
+  let pendingInvite = window.shiftInvite;
   delete window.shiftInvite;
   let browserKey = session();
   async function call(path, body, method='POST') {
@@ -888,9 +903,37 @@
     }
   }
 
+  function inviteFromUrl(text) {
+    try {
+      const url = new URL(text.trim());
+      if (url.origin !== location.origin || url.pathname.replace(/\/$/,'') !== location.pathname.replace(/\/$/,'') || url.username || url.password) return '';
+      const value = new URLSearchParams(url.hash.slice(1)).get('invite') || '';
+      return /^(?:[a-f0-9]{64}|v2\.[1-9]\d{0,15}\.[a-f0-9]{64})$/.test(value) ? value : '';
+    } catch { return ''; }
+  }
+  const recoveryForm = document.getElementById('invite-recovery');
+  recoveryForm.addEventListener('submit',async event => {
+    event.preventDefault();
+    const field = document.getElementById('invite-url');
+    const error = document.getElementById('invite-error');
+    const fresh = inviteFromUrl(field.value);
+    if (!fresh) {
+      error.textContent = 'Это не личная ссылка. Скопируйте её целиком из бота, не из адресной строки сайта.';
+      error.hidden = false;
+      field.focus();
+      return;
+    }
+    error.hidden = true;
+    field.value = '';
+    pendingInvite = fresh;
+    history.replaceState(null,'',location.pathname+location.search+'#invite='+encodeURIComponent(fresh));
+    await startApp();
+  });
+
   async function openPersonalLink(invite) {
     const gate = document.getElementById('access-denied');
     gate.classList.add('show','signin');
+    recoveryForm.hidden = true;
     gate.querySelector('.denied-icon').textContent = '🔐';
     gate.querySelector('h2').textContent = 'Открываем справочник';
     gate.querySelector('p').textContent = 'Проверяем вашу личную ссылку.';
@@ -928,7 +971,7 @@
         await openPersonalLink(pendingInvite);
       } else if (tgApp?.initData) { tgApp.ready(); tgApp.expand(); }
       else if (!browserKey) {
-        deny('Откройте персональную ссылку от администратора или справочник в Telegram.');
+        deny('Открылся обычный адрес. Вставьте личную ссылку из бота в поле ниже.');
         return;
       }
       applyData(await api('/api/buffers'));
@@ -936,7 +979,7 @@
       document.getElementById('app-wrapper').style.display = '';
       render();
     } catch (e) {
-      deny(e.message==='409' ? 'Эта ссылка уже открыта в другом браузере. Войдите там или попросите администратора выдать новую.' :
+      deny(e.message==='409' ? 'Эта ссылка привязана к другому браузеру. В боте нажмите «Сменить браузер», скопируйте новую ссылку и вставьте её сюда.' :
         e.message==='storage' ? 'Откройте личную ссылку в обычной вкладке Safari или Chrome, чтобы браузер мог сохранить вход.' :
         ['401','403'].includes(e.message) ? 'Приглашение или доступ отозваны.' : 'Сервер недоступен. Попробуйте позже.');
     }
