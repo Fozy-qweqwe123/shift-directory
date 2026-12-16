@@ -885,10 +885,17 @@
   delete window.shiftInvite;
   let browserKey = session();
   async function call(path, body, method='POST') {
-    const res = await fetch(API_URL + path, { method, cache:'no-store', credentials:'omit',
-       headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-    if (!res.ok) throw new Error(String(res.status));
-    return res.json();
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),12000);
+    try {
+      const res = await fetch(API_URL + path, { method, cache:'no-store', credentials:'omit',
+        signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+      if (!res.ok) throw new Error(String(res.status));
+      return await res.json();
+    } catch (e) {
+      if (e.name==='AbortError') throw new Error('timeout');
+      throw e;
+    } finally { clearTimeout(timeout); }
   }
 
   async function api(path, body = {}, method = 'POST') {
@@ -904,30 +911,51 @@
   }
 
   function inviteFromUrl(text) {
+    const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,'').trim();
+    const candidate = clean.match(/https:\/\/[^\s<>"']+/i)?.[0] || clean;
     try {
-      const url = new URL(text.trim());
-      if (url.origin !== location.origin || url.pathname.replace(/\/$/,'') !== location.pathname.replace(/\/$/,'') || url.username || url.password) return '';
+      const url = new URL(candidate);
+      const basename = path => path.replace(/\/index\.html$/i,'/').replace(/\/$/,'');
+      if (url.origin !== location.origin || basename(url.pathname) !== basename(location.pathname) || url.username || url.password) return '';
       const value = new URLSearchParams(url.hash.slice(1)).get('invite') || '';
       return /^(?:[a-f0-9]{64}|v2\.[1-9]\d{0,15}\.[a-f0-9]{64})$/.test(value) ? value : '';
     } catch { return ''; }
   }
   const recoveryForm = document.getElementById('invite-recovery');
-  recoveryForm.addEventListener('submit',async event => {
-    event.preventDefault();
-    const field = document.getElementById('invite-url');
-    const error = document.getElementById('invite-error');
-    const fresh = inviteFromUrl(field.value);
+  const inviteField = document.getElementById('invite-url');
+  const inviteError = document.getElementById('invite-error');
+  let checkingInvite = false;
+  let pasteTimer;
+  async function submitPersonalLink(showError) {
+    if (checkingInvite || recoveryForm.hidden) return;
+    const fresh = inviteFromUrl(inviteField.value);
     if (!fresh) {
-      error.textContent = 'Это не личная ссылка. Скопируйте её целиком из бота, не из адресной строки сайта.';
-      error.hidden = false;
-      field.focus();
+      if (showError) {
+        inviteError.textContent = 'В ссылке нет личного приглашения. В боте нажмите «Скопировать для Safari / Chrome» и вставьте ссылку целиком.';
+        inviteError.hidden = false;
+      }
       return;
     }
-    error.hidden = true;
-    field.value = '';
+    checkingInvite = true;
+    inviteError.hidden = true;
+    inviteField.value = '';
     pendingInvite = fresh;
-    history.replaceState(null,'',location.pathname+location.search+'#invite='+encodeURIComponent(fresh));
-    await startApp();
+    try { history.replaceState(null,'',location.pathname+location.search+'#invite='+encodeURIComponent(fresh)); } catch {}
+    try { await startApp(); } finally { checkingInvite = false; }
+  }
+  recoveryForm.addEventListener('submit',event => {
+    event.preventDefault();
+    clearTimeout(pasteTimer);
+    void submitPersonalLink(true);
+  });
+  inviteField.addEventListener('input',()=>{
+    inviteError.hidden = true;
+    clearTimeout(pasteTimer);
+    pasteTimer = setTimeout(()=>void submitPersonalLink(inviteField.value.trim().length>20),350);
+  });
+  inviteField.addEventListener('paste',()=>{
+    // Safari updates the field after the native paste event.
+    setTimeout(()=>void submitPersonalLink(true),0);
   });
 
   async function openPersonalLink(invite) {
@@ -981,7 +1009,8 @@
     } catch (e) {
       deny(e.message==='409' ? 'Эта ссылка привязана к другому браузеру. В боте нажмите «Сменить браузер», скопируйте новую ссылку и вставьте её сюда.' :
         e.message==='storage' ? 'Откройте личную ссылку в обычной вкладке Safari или Chrome, чтобы браузер мог сохранить вход.' :
-        ['401','403'].includes(e.message) ? 'Приглашение или доступ отозваны.' : 'Сервер недоступен. Попробуйте позже.');
+        ['401','403'].includes(e.message) ? 'Ссылка больше не действует или доступ не одобрен. Возьмите актуальную ссылку в боте.' :
+        e.message==='timeout' ? 'Проверка заняла слишком много времени. Проверьте интернет и вставьте ссылку снова.' : 'Не удалось связаться со справочником. Попробуйте снова.');
     }
   }
 
