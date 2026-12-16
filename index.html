@@ -992,6 +992,7 @@
     buffers = data.buffers.map(b => ({...b, fav: favourites.has(b.id)}));
   }
 
+  let addDirectionOpened = false;
   async function startApp() {
     try {
       // An iOS home-screen icon can relaunch with an old invitation in its URL.
@@ -1021,6 +1022,12 @@
       document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
       document.getElementById('app-wrapper').style.display = '';
       render();
+      if (!addDirectionOpened && isAdmin && tgApp?.initData && !useBrowserAuth &&
+          new URLSearchParams(location.search).get('add') === '1') {
+        addDirectionOpened = true;
+        openFormModal();
+        document.getElementById('formTitle').textContent = 'Добавить направление';
+      }
     } catch (e) {
       deny(e.message==='409' ? 'Эта ссылка привязана к другому браузеру. В боте нажмите «Сменить браузер», скопируйте новую ссылку и вставьте её сюда.' :
         e.message==='storage' ? 'Откройте личную ссылку в обычной вкладке Safari или Chrome, чтобы браузер мог сохранить вход.' :
@@ -1445,6 +1452,10 @@
         }
       }
     } else {
+      if (buffers.some(b => (b.name === name && b.gate === gate) || (qr && b.qr === qr))) {
+        showToast('Буфер с таким названием и воротами или таким QR уже есть');
+        return;
+      }
       buffers.push({
         id: Date.now(),
         name,
