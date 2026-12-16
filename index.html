@@ -994,7 +994,18 @@
 
   async function startApp() {
     try {
-      if (pendingInvite) {
+      // An iOS home-screen icon can relaunch with an old invitation in its URL.
+      // Restore an existing authorized session before re-opening that old invitation.
+      const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+      let restored;
+      if (standalone && !checkingInvite && pendingInvite && browserKey) {
+        useBrowserAuth = true;
+        try { restored = await call('/api/buffers', {browserKey}); }
+        catch (e) { if (!['401','403'].includes(e.message)) throw e; }
+      }
+      if (restored) {
+        // The saved session is already verified by the server.
+      } else if (pendingInvite) {
         useBrowserAuth = true;
         await openPersonalLink(pendingInvite);
       } else if (tgApp?.initData) { tgApp.ready(); tgApp.expand(); }
@@ -1002,7 +1013,11 @@
         deny('Открылся обычный адрес. Вставьте личную ссылку из бота в поле ниже.');
         return;
       }
-      applyData(await api('/api/buffers'));
+      applyData(restored ?? await api('/api/buffers'));
+      if (standalone && pendingInvite) {
+        pendingInvite = '';
+        try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+      }
       document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
       document.getElementById('app-wrapper').style.display = '';
       render();
