@@ -857,6 +857,7 @@
   const favourites = new Set();
 
   function deny(text) {
+    visitReady = false;
     document.getElementById('app-wrapper').style.display = 'none';
     document.querySelectorAll('.modal-overlay').forEach(el => el.classList.remove('open'));
     const gate = document.getElementById('access-denied');
@@ -992,6 +993,18 @@
     buffers = data.buffers.map(b => ({...b, fav: favourites.has(b.id)}));
   }
 
+  let visitReady = false;
+  let lastVisitPing = 0;
+  function recordVisibleVisit() {
+    if (!visitReady || document.visibilityState !== 'visible' || Date.now() - lastVisitPing < 45000) return;
+    const auth = tgApp?.initData && !useBrowserAuth ? {initData:tgApp.initData} : {browserKey};
+    if (!auth.initData && !auth.browserKey) return;
+    lastVisitPing = Date.now();
+    void call('/api/visit', auth).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', recordVisibleVisit);
+  window.addEventListener('pageshow', event => { if (event.persisted) recordVisibleVisit(); });
+
   let addDirectionOpened = false;
   async function startApp() {
     try {
@@ -1022,6 +1035,8 @@
       document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
       document.getElementById('app-wrapper').style.display = '';
       render();
+      visitReady = true;
+      lastVisitPing = Date.now();
       if (!addDirectionOpened && isAdmin && tgApp?.initData && !useBrowserAuth &&
           new URLSearchParams(location.search).get('add') === '1') {
         addDirectionOpened = true;
