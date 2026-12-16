@@ -1,9 +1,14 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+  <meta name="referrer" content="no-referrer">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Рабочий справочник</title>
+  <script>
+    window.shiftInvite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
+    if (window.shiftInvite) history.replaceState(null, '', location.pathname + location.search);
+  </script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" integrity="sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o" crossorigin="anonymous"></script>
@@ -839,17 +844,66 @@
     document.getElementById('modalGate').textContent = '';
   }
 
+  const sessionKey = 'shift-directory-device-v1';
+  const session = () => { try { return localStorage.getItem(sessionKey) || ''; } catch { return ''; } };
+  const encHex = arr => Array.from(arr, n => n.toString(16).padStart(2, '0')).join('');
+  const pendingInvite = window.shiftInvite;
+  delete window.shiftInvite;
+  let browserKey = session();
+  async function call(path, body, method='POST') {
+    const res = await fetch(API_URL + path, { method, cache:'no-store', credentials:'omit',
+       headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  }
+
   async function api(path, body = {}, method = 'POST') {
-    const reply = await fetch(API_URL + path, {
-      method, cache: 'no-store', credentials: 'omit',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...body, initData: tgApp.initData})
-    });
-    if (reply.status === 401 || reply.status === 403) {
-      deny('Нет доступа или сессия истекла. Откройте приложение заново через бота.');
+    try { return await call(path, tgApp?.initData && !pendingInvite ? {...body, initData:tgApp.initData} : {...body, browserKey}, method); }
+    catch (e) {
+      if (['401','403'].includes(e.message) && !tgApp?.initData) {
+        try { localStorage.removeItem(sessionKey); } catch {}
+        browserKey = '';
+      }
+      if (['401','403'].includes(e.message)) deny('Доступ закрыт. Попросите администратора проверить приглашение.');
+      throw e;
     }
-    if (!reply.ok) throw new Error(String(reply.status));
-    return reply.json();
+  }
+
+  async function browserSignIn(invite) {
+    const device = encHex(crypto.getRandomValues(new Uint8Array(32)));
+    const pane = document.getElementById('access-denied');
+    const info = document.getElementById('denied-user-id');
+    pane.classList.add('show');
+    pane.querySelector('h2').textContent = 'Подтверждение входа';
+    pane.querySelector('p').textContent = 'Подтвердите вход в Telegram, затем вернитесь в браузер.';
+    info.textContent = 'Готовлю подтверждение…';
+    const result = await call('/api/browser/challenge',{invite,device});
+    if (!/^[a-f0-9]{32}$/.test(result.challenge)) throw new Error('invalid challenge');
+    info.textContent = 'Код на экране: ' + result.challenge.slice(-6).toUpperCase();
+    const jump = document.createElement('a');
+    jump.textContent = 'Подтвердить в Telegram';
+    jump.href = 'https://t.me/DMD3wbbot?start=web_' + result.challenge;
+    jump.className = 'ctrl-btn close-btn';
+    jump.style.display = 'inline-block';
+    jump.rel = 'noreferrer';
+    info.after(jump);
+    const key = result.challenge + '.' + device;
+    const until = Date.now() + 5 * 60 * 1000;
+    while (Date.now() < until) {
+      try {
+        const status = await call('/api/browser/status',{browserKey:key});
+        if(status.approved) {
+          browserKey=key;
+          try { localStorage.setItem(sessionKey,key); } catch {}
+          jump.remove();
+          pane.classList.remove('show');
+          return;
+        }
+      } catch(e) { if(['401','403'].includes(e.message)){jump.remove();throw e;} }
+      await new Promise(resolve => setTimeout(resolve,3000));
+    }
+    jump.remove();
+    throw new Error('expired');
   }
 
   function applyData(data) {
@@ -859,17 +913,20 @@
   }
 
   async function startApp() {
-    if (!tgApp?.initData) return deny('Откройте приложение через Telegram-бота.');
-    tgApp.ready();
-    tgApp.expand();
     try {
+      if (tgApp?.initData && !pendingInvite) { tgApp.ready(); tgApp.expand(); }
+      else if (pendingInvite) { await browserSignIn(pendingInvite); }
+      else if (!browserKey) {
+        deny('Откройте персональную ссылку от администратора или справочник в Telegram.');
+        return;
+      }
       applyData(await api('/api/buffers'));
       document.querySelectorAll('[data-admin]').forEach(el => {el.hidden = !isAdmin;});
       document.getElementById('app-wrapper').style.display = '';
       render();
     } catch (e) {
-      if (!['401','403'].includes(e.message))
-        deny('Сервер недоступен. Попробуйте открыть приложение позже.');
+      deny(e.message==='expired' ? 'Подтверждение истекло. Откройте персональную ссылку заново.' :
+        ['401','403'].includes(e.message) ? 'Приглашение или доступ отозваны.' : 'Сервер недоступен. Попробуйте позже.');
     }
   }
 
