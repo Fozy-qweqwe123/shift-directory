@@ -259,7 +259,12 @@
       position: relative;
       display: flex;
       align-items: center;
+      padding: 8px 16px 12px;
+      background: var(--header-bg);
+      border-bottom: 1px solid var(--border);
     }
+    .search-icon { left: 28px; }
+    .clear-btn { right: 26px; }
 
     .search-input {
       width: 100%;
@@ -842,12 +847,13 @@
       left: 0;
       right: 0;
       bottom: calc(64px + env(safe-area-inset-bottom));
-      z-index: 42;
+      z-index: 45;
       padding: 8px 14px;
       background: var(--header-bg);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-top: 1px solid var(--border);
+      border-bottom: none;
     }
     body.one-hand .search-icon { left: 26px; }
     body.one-hand .clear-btn { right: 24px; }
@@ -902,19 +908,19 @@
         <button class="icon-btn primary" data-admin hidden onclick="openFormModal()">+ Добавить</button>
       </div>
     </div>
-
-    <div class="search-box">
-      <span class="search-icon">🔍</span>
-      <input
-        type="text"
-        id="searchInput"
-        class="search-input"
-        placeholder="Город, буфер или ворота (номер)..."
-        autocomplete="off"
-      />
-      <button id="clearSearch" class="clear-btn" onclick="clearSearch()">✕</button>
-    </div>
   </header>
+
+  <div class="search-box">
+    <span class="search-icon">🔍</span>
+    <input
+      type="text"
+      id="searchInput"
+      class="search-input"
+      placeholder="Город, буфер или ворота (номер)..."
+      autocomplete="off"
+    />
+    <button id="clearSearch" class="clear-btn" onclick="clearSearch()">✕</button>
+  </div>
 
   <main class="container">
     <div id="recentStrip" class="recent-strip" hidden></div>
